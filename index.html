@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16120f">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="A-1606, 3 BHK: 360-degree views to look around and walk through. Illustrative 3D visualisation.">
+<title>A-1606 · 360° views</title>
+<link rel="icon" href="data:,">
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<style>
+  :root { --ink: #f6f1ea; --dim: rgba(246,241,234,.72); --glass: rgba(22,18,15,.62); --line: rgba(246,241,234,.18); --accent: #e9dccb; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #16120f; color: var(--ink); overflow: hidden;
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas#view.drag { cursor: grabbing; }
+  .glass { background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 12px; }
+  button { font: inherit; color: var(--ink); background: var(--glass); border: 1px solid var(--line); border-radius: 999px;
+    padding: 8px 14px; cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  button:hover { border-color: rgba(246,241,234,.45); }
+  button[aria-pressed="true"] { background: rgba(233,220,203,.9); color: #1b1612; }
+  #top { position: fixed; left: 16px; top: max(16px, env(safe-area-inset-top)); right: 16px; display: flex; gap: 10px; align-items: flex-start; pointer-events: none; }
+  #top > * { pointer-events: auto; }
+  #where { padding: 10px 14px; }
+  #where .eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  #where .name { font-size: 18px; font-weight: 600; margin-top: 2px; }
+  #mapbox { margin-left: auto; padding: 8px; width: min(300px, 42vw); }
+  #mapbox.folded svg { display: none; }
+  #mapbox .mh { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--dim); padding: 0 4px 6px; }
+  #mapbox .mh button { padding: 3px 10px; font-size: 12px; }
+  #mapbox.folded .mh { padding-bottom: 0; }
+  svg#map { width: 100%; height: auto; display: block; }
+  svg#map .room { fill: rgba(246,241,234,.10); }
+  svg#map .wall { fill: rgba(246,241,234,.78); }
+  svg#map .rl { fill: var(--dim); font-size: 30px; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+  svg#map .pt { fill: rgba(246,241,234,.55); cursor: pointer; }
+  svg#map .pt:hover { fill: #fff; }
+  svg#map .me { fill: #fff; }
+  svg#map .cone { fill: rgba(255,255,255,.28); }
+  #bottom { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
+  #bottom > * { pointer-events: auto; }
+  #bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 0 12px; }
+  #hint { font-size: 13px; color: var(--dim); padding: 6px 12px; transition: opacity .6s; }
+  #fine { position: fixed; right: 12px; bottom: 4px; font-size: 11px; color: rgba(246,241,234,.5); pointer-events: none; }
+  #menu { position: fixed; left: 16px; top: 90px; max-height: calc(100% - 180px); overflow: auto; padding: 8px; min-width: 220px; }
+  #menu[hidden] { display: none; }
+  #menu ol { list-style: none; margin: 0; padding: 0; }
+  #menu li button { width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 9px 12px; backdrop-filter: none; }
+  #menu li button:hover, #menu li button[aria-current="true"] { background: rgba(246,241,234,.12); }
+  .tag { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); padding: 5px 11px; font-size: 13px; white-space: nowrap;
+    border-radius: 999px; background: var(--glass); border: 1px solid var(--line); cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .tag:hover { background: rgba(233,220,203,.92); color: #1b1612; }
+  .tag.dim { opacity: .62; font-size: 12px; padding: 4px 9px; }
+  .tag.dim:hover { opacity: 1; }
+  #fade { position: fixed; inset: 0; background: #16120f; opacity: 1; pointer-events: none; transition: opacity .5s; }
+  #fade.off { opacity: 0; }
+  #load { position: fixed; left: 0; top: 0; height: 3px; background: var(--accent); width: 0; transition: width .3s, opacity .4s; }
+  @media (max-width: 640px) {
+    #where .name { font-size: 16px; }
+    #mapbox { width: 46vw; }
+    button { padding: 7px 12px; font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="360-degree view"></canvas>
+<div id="tags"></div>
+<div id="top">
+  <div id="where" class="glass"><div class="eyebrow">A-1606 · 3 BHK</div><div class="name" id="name">&nbsp;</div></div>
+  <div id="mapbox" class="glass">
+    <div class="mh"><span>Plan</span><button id="b-map" aria-expanded="true">Hide</button></div>
+    <svg id="map" role="img" aria-label="Plan of the home with the 360 points"></svg>
+  </div>
+</div>
+<nav id="menu" class="glass" hidden aria-label="Rooms"><ol id="mlist"></ol></nav>
+<div id="bottom">
+  <div id="hint">Drag to look around · click a ring on the floor, or W A S D, to walk</div>
+  <div id="bar">
+    <button id="b-rooms" aria-expanded="false" aria-controls="menu">Rooms</button>
+    <button id="b-tour" aria-pressed="false">Play tour</button>
+    <button id="b-motion" aria-pressed="false" hidden>Motion: off</button>
+    <button id="b-full" hidden>Full screen</button>
+  </div>
+</div>
+<div id="fine">Illustrative 3D visualisation; furniture, finishes and the view outside are indicative.</div>
+<div id="load"></div>
+<div id="fade"></div>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>
