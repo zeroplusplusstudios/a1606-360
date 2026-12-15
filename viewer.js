@@ -1,5 +1,8 @@
 // A-1606 360 viewer (19 Nov 2026). Reads tour.json (make_site.py) and pano/<id>/{lo,hi}/{px,nx,py,ny,pz,nz}.jpg, the
 // in and out; W A S D walk to the nearest point that way; every nearby point shows a ring.
+// 15 Dec 2026: small floor markers instead of the big rings; on a laptop a floor cursor under the mouse and only the
+// aimed point's name; a click or a tap anywhere on the floor walks to the point that way (pickFloor). Phones keep every
+// name.
 import * as THREE from './vendor/three/three.module.min.js';
 import { Model, facesOf } from './js/model.js';
 
@@ -95,9 +98,9 @@ function around(p) {
 }
 
 // ---------------------------------------------------------------- rings on the floor toward those points
-const ringGeo = new THREE.RingGeometry(0.17, 0.23, 48).rotateX(-Math.PI / 2);
-const dotGeo = new THREE.CircleGeometry(0.06, 24).rotateX(-Math.PI / 2);
-const hitGeo = new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2);
+const ringGeo = new THREE.RingGeometry(0.072, 0.098, 48).rotateX(-Math.PI / 2);          // (15 Dec) small markers
+const dotGeo = new THREE.RingGeometry(0.058, 0.114, 48).rotateX(-Math.PI / 2);            // a dark halo behind the ring
+const hitGeo = new THREE.CircleGeometry(0.3, 16).rotateX(-Math.PI / 2);
 const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false });
 const rings = new THREE.Group();
 scene.add(rings);
@@ -110,8 +113,8 @@ function makeRings(p) {
     const q = BY[id];
     const g = new THREE.Group();
     g.position.set(q.pos[0] - p.pos[0], -EYE + 0.02, q.pos[2] - p.pos[2]);
-    const r = new THREE.Mesh(ringGeo, mat(0xffffff, open ? 0.9 : 0.42));
-    const d = new THREE.Mesh(dotGeo, mat(0xffffff, open ? 0.55 : 0.3));
+    const r = new THREE.Mesh(ringGeo, mat(0xffffff, open ? 0.78 : 0.4));
+    const d = new THREE.Mesh(dotGeo, mat(0x14100d, open ? 0.2 : 0.12));
     const h = new THREE.Mesh(hitGeo, mat(0xffffff, 0.0));
     for (const m of [r, d, h]) { m.renderOrder = open ? 6 : 5; g.add(m); }
     if (!open) g.scale.setScalar(0.8);
@@ -132,9 +135,11 @@ function placeTags(now) {
   const w = innerWidth, h = innerHeight, put = [];
   // nearest first, in plain sight before behind a wall; a tag that would overlap one already placed moves up above it
   for (const s of spots) {
-    s.r.scale.setScalar(1 + 0.06 * Math.sin(now / 350));
+    const lit = s === target;
+    s.g.scale.setScalar((s.open ? 1 : 0.8) * (lit ? 1.3 : 1));
+    s.r.material.opacity = lit ? 0.95 : s.open ? 0.78 : 0.4;
     v.copy(s.g.position).setY(s.g.position.y + 0.12).project(camera);
-    const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+    const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (touch || lit);
     s.tag.style.display = vis ? '' : 'none';
     if (!vis) continue;
     if (!s.w) { s.w = s.tag.offsetWidth; s.h = s.tag.offsetHeight; }
@@ -151,6 +156,57 @@ function placeTags(now) {
 }
 // placeTags walks spots in this order: open nearest-first, then the faint ones
 const order = (list) => list.filter((s) => s.open).concat(list.filter((s) => !s.open));
+
+// ---------------------------------------------------------------- (15 Dec 2026) the floor cursor: click the floor to walk
+// The point a click or tap at the screen spot (x, y) walks to: a marker under it first; else, where that ray meets the
+// floor (below the horizon, within 14 m), the nearby point closest to that floor spot within 35 deg of its way (points in
+// plain sight before those behind a wall), the score being the distance to the spot plus a little for the angle.
+const FLOOR = new THREE.Plane(new THREE.Vector3(0, 1, 0), EYE), fpt = new THREE.Vector3(), CONE_PICK = THREE.MathUtils.degToRad(35);
+function pickFloor(x, y) {
+  if (!cur || busy) return null;
+  ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
+  const hit = ray.intersectObjects(rings.children, true).find((h) => h.object.userData.to);
+  if (hit) return { spot: spots.find((s) => s.id === hit.object.userData.to), F: null };
+  if (ray.ray.direction.y > -0.02 || !ray.ray.intersectPlane(FLOOR, fpt)) return null;
+  const L = Math.hypot(fpt.x, fpt.z);
+  if (L > 14) return null;
+  const F = fpt.clone(), want = Math.atan2(F.x, -F.z);
+  for (const open of [true, false]) {
+    let best = null, cost = Infinity;
+    for (const s of spots) {
+      if (s.open !== open) continue;
+      const q = BY[s.id], qx = q.pos[0] - cur.pos[0], qz = q.pos[2] - cur.pos[2];
+      const a = Math.abs(wrap(Math.atan2(qx, -qz) - want));
+      if (a > CONE_PICK) continue;
+      const c = Math.hypot(qx - F.x, qz - F.z) + 0.5 * L * (1 - Math.cos(a));
+      if (c < cost) { cost = c; best = s; }
+    }
+    if (best) return { spot: best, F };
+  }
+  return { spot: null, F };
+}
+const curGeo = new THREE.RingGeometry(0.105, 0.125, 64).rotateX(-Math.PI / 2);
+const cursor = new THREE.Group();
+cursor.add(new THREE.Mesh(new THREE.CircleGeometry(0.105, 48).rotateX(-Math.PI / 2), mat(0x14100d, 0.12)));
+cursor.add(new THREE.Mesh(new THREE.RingGeometry(0.089, 0.143, 64).rotateX(-Math.PI / 2), mat(0x14100d, 0.22)));
+const curRing = new THREE.Mesh(curGeo, mat(0xffffff, 0.96));
+cursor.add(curRing);
+cursor.children.forEach((m, i) => { m.renderOrder = 7 + i; });
+cursor.visible = false;
+scene.add(cursor);
+let target = null, mouse = null;                 // the aimed point (its marker lit, its name shown); the mouse (x, y)
+function cursorFrame() {
+  const pk = !touch && mouse && !down && !busy && rings.visible ? pickFloor(mouse.x, mouse.y) : null;
+  target = pk ? pk.spot : null;
+  cursor.visible = !!(pk && pk.F);
+  if (cursor.visible) {
+    cursor.position.set(pk.F.x, -EYE + 0.021, pk.F.z);
+    const k = Math.max(1, 0.35 * Math.hypot(pk.F.x, pk.F.z));      // keeps its size on screen a little further off
+    cursor.scale.setScalar(Math.min(k, 2.2));
+    curRing.material.opacity = target ? 0.96 : 0.5;
+  }
+  canvas.style.cursor = target ? 'pointer' : '';
+}
 
 // ---------------------------------------------------------------- moving between points
 // the camera travels from one eye to the next while both pictures, projected onto the model, cross-fade; its timing is
@@ -247,6 +303,7 @@ canvas.addEventListener('pointerdown', (e) => {
   stopTour();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') mouse = { x: e.clientX, y: e.clientY };
   const p = ptrs.get(e.pointerId);
   if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -273,11 +330,11 @@ const up = (e) => {
 };
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('pointerleave', () => { mouse = null; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); fov = clamp(fov * Math.exp(e.deltaY * 0.001), 35, 100); }, { passive: false });
 function click(x, y) {
-  ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
-  const hit = ray.intersectObjects(rings.children, true).find((h) => h.object.userData.to);
-  if (hit) go(hit.object.userData.to);
+  const pk = pickFloor(x, y);                    // (15 Dec) a marker, or anywhere on the floor that way
+  if (pk && pk.spot) { stopTour(); go(pk.spot.id); }
 }
 // W A S D: walk to the nearest point ahead, to the right, behind, to the left (within CONE of that way), keeping the
 // heading as a ring click does. Points in plain sight win over those behind a wall.
@@ -299,8 +356,8 @@ function walkKey(code, repeat = false) {
   }
   say('No point that way: turn, or open Rooms');
 }
-const hint = $('#hint'), hintText = touch ? 'Drag to look around · tap a ring on the floor to walk'
-  : 'Drag to look around · click a ring on the floor, or W A S D, to walk';
+const hint = $('#hint'), hintText = touch ? 'Drag to look around · tap the floor to walk'
+  : 'Drag to look around · click the floor, or W A S D, to walk';
 hint.textContent = hintText;
 let sayTimer = 0;
 function say(msg) {
@@ -452,6 +509,7 @@ let idle = performance.now();
 renderer.setAnimationLoop((now) => {
   if (tour && !busy && !motion) yaw += 0.0025;
   aim();
+  cursorFrame();
   if (mv) modelFrame();
   placeTags(now);
   drawCone();
@@ -463,6 +521,8 @@ go(start, { first: true }).then(() => model.load());
 window.VIEW = {
   get cur() { return cur && cur.id; }, get busy() { return busy; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; },
   spots: () => spots.map((s) => ({ id: s.id, d: +s.d.toFixed(2), open: s.open, tag: s.tag.style.display !== 'none' })),
+  aim: () => ({ cursor: cursor.visible, target: target && target.id }), pick: (x, y) => { const k = pickFloor(x, y); return k && k.spot && k.spot.id; },
+  click: (x, y) => click(x, y), set mouse(m) { mouse = m; },
   model: () => ({ ready: model.ready, failed: model.failed, tris: model.tris, frames: model.stats.frames, dist: model.stats.distMade }),
   go: (id, how) => go(id, how), key: (code) => walkKey(code), set slow(v) { slow = v; }, set dbg(v) { model.mat.uniforms.uDbg.value = v ? 1 : 0; },
   measure: (a, b) => measure(a, b),
