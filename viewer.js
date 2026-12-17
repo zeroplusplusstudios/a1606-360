@@ -382,7 +382,7 @@ addEventListener('blur', () => held.clear());
 const bMotion = $('#b-motion');
 if (touch && 'DeviceOrientationEvent' in window) bMotion.hidden = false;
 const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), q0 = new THREE.Quaternion(), eul = new THREE.Euler();
-let lastAngle = null;
+let lastAngle = null, nudge = 0;                  // nudge: Rotate view's quarter turns
 function screenAngle(beta, gamma) {
   const n = (d) => (((Math.round((d || 0) / 90) * 90) % 360) + 360) % 360;
   let api = 0;
@@ -400,7 +400,7 @@ function screenAngle(beta, gamma) {
 function onOrient(e) {
   if (!motion || e.alpha == null) return;
   const r = THREE.MathUtils.degToRad;
-  const orient = r(screenAngle(e.beta, e.gamma));
+  const orient = r((screenAngle(e.beta, e.gamma) + nudge) % 360);
   eul.set(r(e.beta), r(e.alpha), -r(e.gamma), 'YXZ');
   const q = new THREE.Quaternion().setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient));
   if (!motion.q) {                         // keep the current heading when motion starts
@@ -423,6 +423,41 @@ bMotion.onclick = async () => {
   bMotion.setAttribute('aria-pressed', !!motion);
   bMotion.textContent = motion ? 'Motion: on' : 'Motion: off';
 };
+
+// ---------------------------------------------------------------- (17 Dec 2026) line icons, Rotate view, icons only on a phone
+// As the other 360 tours (bar.js there): icons drawn in CSS (::before with a mask) so textContent stays the label; Rotate
+// view shows while Motion is on and turns the picture a quarter turn, for a device that reports its screen the wrong way.
+{
+  const SVG = {
+    rooms: "<path d='M9 6.5h11M9 12h11M9 17.5h11'/><circle cx='4.8' cy='6.5' r='1.1' fill='black'/><circle cx='4.8' cy='12' r='1.1' fill='black'/><circle cx='4.8' cy='17.5' r='1.1' fill='black'/>",
+    play: "<path d='M8 5.5v13l10.5-6.5z' fill='black'/>",
+    stop: "<rect x='7' y='7' width='10' height='10' rx='1.5' fill='black'/>",
+    motion: "<rect x='8' y='3' width='8' height='18' rx='2'/><path d='M4.5 8.5a6 6 0 0 0 0 7M19.5 8.5a6 6 0 0 1 0 7'/>",
+    rotate: "<path d='M19.5 12a7.5 7.5 0 1 1-2.2-5.3'/><path d='M19.8 4.2v4.6h-4.6'/>",
+    full: "<path d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/>",
+  };
+  const url = (k) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'>${SVG[k]}</svg>`)}")`;
+  const ICON = { '#b-rooms': 'rooms', '#b-tour': 'play', '#b-tour[aria-pressed="true"]': 'stop', '#b-motion': 'motion', '#b-rotate': 'rotate', '#b-full': 'full' };
+  const st = document.createElement('style');
+  st.textContent = `#bar button { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+#bar button::before { content: ""; flex: none; width: 17px; height: 17px; background: currentColor;
+  -webkit-mask: var(--bi) center / contain no-repeat; mask: var(--bi) center / contain no-repeat; }
+${Object.entries(ICON).map(([sel, k]) => `${sel} { --bi: ${url(k)}; }`).join('\n')}
+@media (max-width: 759px), (max-height: 500px) {
+  #bar { flex-wrap: nowrap; gap: 6px; }
+  #bar button { font-size: 0; gap: 0; width: 46px; height: 46px; padding: 0; justify-content: center; }
+  #bar button::before { width: 21px; height: 21px; }
+}`;
+  document.head.appendChild(st);
+  const rot = document.createElement('button');
+  rot.id = 'b-rotate'; rot.textContent = 'Rotate view'; rot.hidden = true;
+  rot.title = 'Turn the picture a quarter turn, if it shows tilted with Motion on';
+  bMotion.after(rot);
+  rot.onclick = () => { rot.blur(); nudge = (nudge + 90) % 360; };
+  const rs = () => { rot.hidden = bMotion.hidden || bMotion.getAttribute('aria-pressed') !== 'true'; };
+  new MutationObserver(rs).observe(bMotion, { attributes: true, attributeFilter: ['hidden', 'aria-pressed'] });
+  rs();
+}
 
 // ---------------------------------------------------------------- the tour: look round each point, then walk on
 let tour = null;
