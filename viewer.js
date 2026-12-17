@@ -382,10 +382,25 @@ addEventListener('blur', () => held.clear());
 const bMotion = $('#b-motion');
 if (touch && 'DeviceOrientationEvent' in window) bMotion.hidden = false;
 const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), q0 = new THREE.Quaternion(), eul = new THREE.Euler();
+let lastAngle = null;
+function screenAngle(beta, gamma) {
+  const n = (d) => (((Math.round((d || 0) / 90) * 90) % 360) + 360) % 360;
+  let api = 0;
+  if (typeof window.orientation === 'number') api = n(window.orientation);
+  else if (screen.orientation && typeof screen.orientation.angle === 'number')
+    api = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+      ? n(360 - screen.orientation.angle) : n(screen.orientation.angle);
+  if (!(api === 90 || api === 270 || innerWidth > innerHeight)) return (lastAngle = api === 180 ? 180 : 0);
+  const upX = -Math.cos((beta || 0) * Math.PI / 180) * Math.sin((gamma || 0) * Math.PI / 180);
+  if (upX > 0.35) return (lastAngle = 90);
+  if (upX < -0.35) return (lastAngle = 270);
+  if (lastAngle === 90 || lastAngle === 270) return lastAngle;
+  return (lastAngle = api === 90 || api === 270 ? api : 90);
+}
 function onOrient(e) {
   if (!motion || e.alpha == null) return;
   const r = THREE.MathUtils.degToRad;
-  const orient = r((screen.orientation && screen.orientation.angle) || window.orientation || 0);
+  const orient = r(screenAngle(e.beta, e.gamma));
   eul.set(r(e.beta), r(e.alpha), -r(e.gamma), 'YXZ');
   const q = new THREE.Quaternion().setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient));
   if (!motion.q) {                         // keep the current heading when motion starts
