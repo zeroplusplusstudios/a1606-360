@@ -477,6 +477,30 @@ ${Object.entries(ICON).map(([sel, k]) => `${sel} { --bi: ${url(k)}; }`).join('\n
   rs();
 }
 
+{
+  const ic = (p) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'>${p}</svg>`)}")`;
+  const HIDE = "<path d='M3 3l18 18'/><path d='M10.6 6.1c.5-.1.9-.1 1.4-.1 5 0 9 6 9 6a16 16 0 0 1-2.7 3.3M6.6 6.6C4.3 8.2 3 12 3 12s4 6 9 6c1.5 0 2.9-.4 4.2-1.1'/><path d='M9.9 9.9a3 3 0 0 0 4.2 4.2'/>";
+  const SHOW = "<path d='M2.5 12S6.5 5.5 12 5.5 21.5 12 21.5 12 17.5 18.5 12 18.5 2.5 12 2.5 12z'/><circle cx='12' cy='12' r='3'/>";
+  const st = document.createElement('style');
+  st.textContent = `#b-clean { --bi: ${ic(HIDE)}; }
+body.clean #top, body.clean #bottom, body.clean #menu { display: none !important; }
+#b-show { position: fixed; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 7px; opacity: .85; }
+#b-show::before { content: ""; width: 17px; height: 17px; background: currentColor; -webkit-mask: ${ic(SHOW)} center / contain no-repeat; mask: ${ic(SHOW)} center / contain no-repeat; }
+#b-show[hidden] { display: none; }`;
+  document.head.appendChild(st);
+  const bc = document.createElement('button'), bs = document.createElement('button');
+  bc.id = 'b-clean'; bc.textContent = 'Hide buttons'; bc.title = 'Hide all the buttons, for a clean view (U)';
+  bs.id = 'b-show'; bs.textContent = 'Show buttons'; bs.hidden = true;
+  $('#bar').appendChild(bc); document.body.appendChild(bs);
+  const clean = (on) => { document.body.classList.toggle('clean', on); bs.hidden = !on; };
+  bc.onclick = () => { bc.blur(); clean(true); };
+  bs.onclick = () => { bs.blur(); clean(false); };
+  addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target.closest && e.target.closest('input'))) return;
+    if (e.key === 'u' || e.key === 'U') clean(!document.body.classList.contains('clean'));
+  });
+}
+
 // ---------------------------------------------------------------- the tour: look round each point, then walk on
 let tour = null;
 const bTour = $('#b-tour');
