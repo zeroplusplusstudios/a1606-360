@@ -397,17 +397,35 @@ function screenAngle(beta, gamma) {
   if (lastAngle === 90 || lastAngle === 270) return lastAngle;
   return (lastAngle = api === 90 || api === 270 ? api : 90);
 }
+const ST = { lo: 0.5, hi: 1.5, cap: 2.5, slow: 0.8, fast: 0.03, jitter: 0.08, turn: 15 };
+{
+  const m = /(?:^|[?&])steady=([\d.]+)/.exec(location.search), k = m ? parseFloat(m[1]) : 1;
+  if (!(k > 0)) ST.off = true; else { ST.lo *= k; ST.hi *= k; ST.cap *= k; }
+}
+function steadyQ(s, raw, deg, t) {
+  const dt = (t - (s.t ?? t)) / 1000;
+  s.t = t;
+  if (ST.off || !s.q || s.deg !== deg || !(dt >= 0) || dt > 0.5) { s.q = raw.clone(); s.sm = raw.clone(); s.sp = 0; s.deg = deg; return s.q; }
+  const R = 180 / Math.PI, sp = dt > 0 ? s.sm.angleTo(raw) * R / dt : 0;
+  s.sp += (sp - s.sp) * (1 - Math.exp(-dt / 0.15));
+  s.sm.slerp(raw, 1 - Math.exp(-dt / (ST.jitter / (1 + Math.max(0, s.sp - ST.turn) / ST.turn))));
+  const gap = s.q.angleTo(s.sm) * R, u = Math.min(1, Math.max(0, (gap - ST.lo) / (ST.hi - ST.lo)));
+  s.q.slerp(s.sm, 1 - Math.exp(-dt / (ST.slow + (ST.fast - ST.slow) * u * u * (3 - 2 * u))));
+  const left = s.q.angleTo(raw) * R;
+  if (left > ST.cap) s.q.slerp(raw, 1 - ST.cap / left);
+  return s.q;
+}
 function onOrient(e) {
   if (!motion || e.alpha == null) return;
   const r = THREE.MathUtils.degToRad;
-  const orient = r((screenAngle(e.beta, e.gamma) + nudge) % 360);
+  const deg = (screenAngle(e.beta, e.gamma) + nudge) % 360, orient = r(deg);
   eul.set(r(e.beta), r(e.alpha), -r(e.gamma), 'YXZ');
   const q = new THREE.Quaternion().setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient));
   if (!motion.q) {                         // keep the current heading when motion starts
     const d = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
     motion.off = Math.atan2(d.x, -d.z) - yaw;     // turning by off about +Y takes off from the yaw
   }
-  motion.q = q;
+  motion.q = steadyQ(motion.st ||= {}, q, deg, performance.now());
 }
 bMotion.onclick = async () => {
   if (motion) {
