@@ -105,6 +105,8 @@ const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true,
 const rings = new THREE.Group();
 scene.add(rings);
 const tagsBox = $('#tags');
+let marks = true;
+try { marks = localStorage.getItem('a1606.marks') !== '0'; } catch {}
 let spots = [];
 function makeRings(p) {
   rings.clear();
@@ -139,7 +141,8 @@ function placeTags(now) {
     s.g.scale.setScalar((s.open ? 1 : 0.8) * (lit ? 1.3 : 1));
     s.r.material.opacity = lit ? 0.95 : s.open ? 0.78 : 0.4;
     v.copy(s.g.position).setY(s.g.position.y + 0.12).project(camera);
-    const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (touch || lit);
+    s.g.children[0].visible = s.g.children[1].visible = marks;
+    const vis = marks && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (touch || lit);
     s.tag.style.display = vis ? '' : 'none';
     if (!vis) continue;
     if (!s.w) { s.w = s.tag.offsetWidth; s.h = s.tag.offsetHeight; }
@@ -502,6 +505,27 @@ body.clean #top, body.clean #bottom, body.clean #menu { display: none !important
 }
 
 // ---------------------------------------------------------------- the tour: look round each point, then walk on
+{
+  const ic = (p) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'>${p}</svg>`)}")`;
+  const st = document.createElement('style');
+  st.textContent = `#b-marks { --bi: ${ic("<ellipse cx='12' cy='17.5' rx='8' ry='2.6'/><circle cx='12' cy='9.5' r='3.2'/>")}; }`;
+  document.head.appendChild(st);
+  const bm = document.createElement('button');
+  bm.id = 'b-marks'; bm.title = 'Show or hide the small markers on the floor (H)';
+  const sync = () => { bm.textContent = `Markers: ${marks ? 'on' : 'off'}`; bm.setAttribute('aria-pressed', String(marks)); };
+  const set = (on) => {
+    marks = on; sync();
+    try { localStorage.setItem('a1606.marks', on ? '1' : '0'); } catch {}
+    say(on ? 'Markers on' : `Markers off: ${touch ? 'tap' : 'click'} the floor to walk`);
+  };
+  sync();
+  $('#b-clean').before(bm);
+  bm.onclick = () => { bm.blur(); set(!marks); };
+  addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target.closest && e.target.closest('input'))) return;
+    if (e.key === 'h' || e.key === 'H') set(!marks);
+  });
+}
 let tour = null;
 const bTour = $('#b-tour');
 function stopTour() {
@@ -597,9 +621,10 @@ function modelFrame() {
   U.a.value = model.draw(mv.pos, mv.alpha, facesOf(dirs), 2.6 * px);
   U.fa.value = 1; U.t.value = 0;
 }
-let idle = performance.now();
+let idle = performance.now(), lastNow = performance.now();
 renderer.setAnimationLoop((now) => {
-  if (tour && !busy && !motion) yaw += 0.0025;
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000)); lastNow = now;
+  if (tour && !busy && !motion) yaw += 0.15 * dt;
   aim();
   cursorFrame();
   if (mv) modelFrame();
